@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*$pyo
+*.egg
+.eggs
+env/
+venv/
+ENV/
+*.db
+*.sqlite
+*.sqlite3
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Virtual environment
+.venv/
+
+# Agent outputs and logs
+agent_outputs/
+logs/
+*.json
+*.txt
+*.log
+!requirements.txt
+
+# Test coverage
+.coverage
+htmlcov/
+
+# Lock files
+*.lock
+
+# Environment variables
+.env
+.env.local
+
+# Temp files
+*.tmp
+*.temp
+*.cache
+
+# Runtime outputs
+data/
+*.pkl
+*.csv

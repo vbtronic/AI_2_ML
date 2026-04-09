@@ -1,311 +1,214 @@
-# AI Agent System Architecture
+# AI2ML Agent Architecture
 
 ## Overview
 
-This document describes the architecture and behavior of AI agents in the AI-to-ML retraining system.
+AI2ML uses a five-stage agent pipeline to turn repeated AI traffic into a
+cheaper delegated ML layer.
 
-## Core Agents
+The runtime implemented in this repository is deliberately practical:
 
-### 1. Monitor Agent (`MonitorAgent`)
+- one shared local runtime built in [main.py](file:///Users/viki/src/AI_2_ML/main.py)
+- concrete agents implemented in [agents.py](file:///Users/viki/src/AI_2_ML/agents.py)
+- persistence handled by [storage.py](file:///Users/viki/src/AI_2_ML/storage.py)
+- HTTP API exposed by [server.py](file:///Users/viki/src/AI_2_ML/server.py)
 
-**Responsibility**: Monitors specified behavior continuously and collects data in real-time.
+## Agents
 
-**Entry Point**:
-- `POST /agents/monitor/execute` - Execute monitoring for a specific behavior and time range
-- `GET /agents/monitor/status/{agent_id}` - Get current monitoring status
-- `GET /agents/monitor/history/{agent_id}` - Get monitoring history
+### MonitorAgent
 
-**Methods**:
-- `monitor_behavior()` - Observes and records user/product behavior
-- `collect_event()` - Captures individual behavioral events
-- `aggregate_data()` - Periodically aggregates collected data (default: every 24 hours)
+Responsibility:
 
-**Communication**: Uses POST requests to send events to the central `DataCollector` API
+- generate or capture workload events
+- represent repeated AI traffic as structured observations
 
----
+Primary method:
 
-### 2. Data Collector Agent (`DataCollectorAgent`)
+- `monitor_behavior()`
 
-**Responsibility**: Receives, validates, and stores behavioral data from other agents.
+### CollectorAgent
 
-**Entry Point**:
-- `POST /agents/collector/submit` - Submit data from any agent
-- `GET /agents/collector/query?filters=...` - Query collected data
-- `GET /agents/collector/stats` - Get collection statistics
+Responsibility:
 
-**Methods**:
-- `validate_data()` - Ensures data meets required schema before storage
-- `store_event()` - Persists validated data to storage
-- `get_statistics()` - Returns metadata about collected data
+- validate incoming events
+- reject malformed or unsupported payloads
+- persist accepted events to storage
 
-**Communication**:
-- Receives POST requests from agents with behavioral events
-- Can call `DataAggregator` API when data is ready for processing
+Primary method:
 
----
+- `submit_events()`
 
-### 3. Data Aggregator Agent (`DataAggregatorAgent`)
+### AggregatorAgent
 
-**Responsibility**: Periodically aggregates raw events into structured training data suitable for ML models.
+Responsibility:
 
-**Entry Point**:
-- `POST /agents/aggregator/execute` - Execute aggregation with parameters
-- `GET /agents/aggregator/history` - Get past aggregations
-- `POST /agents/aggregator/webhook` - Receive aggregated datasets (webhook callback)
+- group raw events into time buckets
+- compute repeat score and LLM pressure indicators
+- produce ML-ready aggregate rows
 
-**Methods**:
-- `aggregate_raw_data()` - Combines individual events into time-windowed features
-- `feature_engineer()` - Creates ML-ready features from raw data
-- `export_dataset()` - Exports aggregated data in ML framework format (CSV/Parquet)
+Primary method:
 
-**Communication**: Uses POST requests to:
-- Trigger retraining in `ModelTrainer` API
-- Send aggregated data to ML framework via `/agents/{agent_name}/call`
+- `aggregate_raw_data()`
 
----
+### TrainerAgent
 
-### 4. Model Trainer Agent (`ModelTrainerAgent`)
+Responsibility:
 
-**Responsibility**: Retrains ML models using aggregated data and deploys new models.
+- learn a lightweight delegation model from aggregate rows
+- evaluate whether the model is deployable
+- version the resulting model artifact
 
-**Entry Point**:
-- `POST /agents/trainer/train` - Start training session with configuration
-- `GET /agents/trainer/status/{session_id}` - Check training progress
-- `POST /agents/trainer/webhook` - Receive webhook notification when training complete
+Primary methods:
 
-**Methods**:
-- `preprocess_data()` - Applies feature transformations for ML framework
-- `select_model()` - Chooses appropriate ML algorithm based on task
-- `train_model()` - Executes training via connected ML framework
-- `evaluate_model()` - Validates model performance against thresholds
-- `deploy_model()` - Deploys trained model to model registry and API
+- `select_model()`
+- `train_model()`
+- `evaluate_model()`
 
-**Communication**:
-- Uses API calls to external ML frameworks (Nutrichat, OptimalLang, etc.)
-- Calls `ModelProvider` API to access and use deployed models
+### ProviderAgent
 
----
+Responsibility:
 
-### 5. Model Provider Agent (`ModelProviderAgent`)
+- activate the latest model
+- serve routing predictions
+- compare or archive model versions
 
-**Responsibility**: Manages model lifecycle - retrieval, execution, and versioning.
+Primary methods:
 
-**Entry Point**:
-- `GET /agents/provider/get_model/{model_id}` - Get specific model
-- `POST /agents/provider/predict` - Get predictions from model
-- `POST /agents/provider/compare` - Compare multiple model versions
-- `POST /agents/provider/webhook` - Receive model update notifications
+- `deploy_model_endpoint()`
+- `predict()`
+- `compare_models()`
+- `archive_model()`
 
-**Methods**:
-- `register_model()` - Registers new model with version metadata
-- `deploy_model_endpoint()` - Creates API endpoint for model access
-- `predict()` - Executes model on input data
-- `compare_models()` - Compares multiple model versions and selects best
-- `archive_model()` - Archives old model versions
+## Runtime Data Flow
 
-**Communication**:
-- Receives requests from `ModelTrainer` to deploy new models
-- Returns predictions to requesting agents via API responses
+The normal loop is:
 
----
+1. `MonitorAgent` creates event records.
+2. `CollectorAgent` validates and stores them.
+3. `AggregatorAgent` converts stored events into aggregate rows.
+4. `TrainerAgent` builds a delegation model.
+5. `ProviderAgent` deploys that model for prediction.
 
-## Agent Communication Protocol
+High-level outcome:
 
-### How Agents Communicate
+`LLM traffic -> monitoring -> collection -> aggregation -> training -> deployment -> lower future LLM load`
 
-The system uses an **adaptive communication pattern**:
+## Event Schema
 
-1. **Automatic Pattern Detection**: The central orchestrator analyzes agent capabilities and automatically determines the most efficient communication method:
-   - `POST /api/agents/{agent_name}/trigger` - For synchronous trigger-based calls
-   - `webhook` - For async notifications (training complete, data ready)
-   - Direct API calls - For critical, time-sensitive operations
+Collected events use this shape:
 
-2. **Communication Methods**:
-
-   ```python
-   # Method 1: Agent-to-Agent API Call
-   async def call_agent(agent_name: str, parameters: dict):
-       """Call another agent via the unified agent API"""
-       url = f"{BASE_URL}/agents/{agent_name}/call"
-       response = requests.post(url, json=parameters)
-       return response.json()
-
-   # Method 2: Trigger-based
-   async def trigger_agent(agent_name: str, parameters: dict):
-       """Trigger an agent and wait for completion"""
-       response = requests.post(
-           f"{BASE_URL}/agents/{agent_name}/trigger",
-           json=parameters
-       )
-       # Wait for completion
-       while not response.completed:
-           await asyncio.sleep(1)
-       return response.result
-
-   # Method 3: Webhook (fire-and-forget)
-   async def send_webhook(agent_name: str, data: dict):
-       """Send data via webhook for async processing"""
-       requests.post(
-           f"{BASE_URL}/agents/{agent_name}/webhook",
-           json=data
-       )
-   ```
-
-3. **Data Flow**:
-   - Monitor → Collector (POST events)
-   - Collector → Aggregator (POST aggregated data when threshold reached)
-   - Aggregator → Trainer (POST training job)
-   - Trainer → Provider (POST deploy request)
-   - Provider → Monitor/Collector (webhook notifications)
-
----
-
-## Agent Initialization
-
-Each agent is initialized through the `AgentConfig` class with parameters:
-
-```python
-from agents.monitor_agent import MonitorAgent
-from agents.collector_agent import DataCollectorAgent
-from agents.aggregator_agent import DataAggregatorAgent
-from agents.trainer_agent import ModelTrainerAgent
-from agents.provider_agent import ModelProviderAgent
-
-config = AgentConfig(
-    api_key="your-api-key",
-    base_url="http://localhost:5000",
-    ml_framework="nutrichat",  # or "optimal_lang"
-    retraining_schedule="0 3 * * *"  # Cron expression
-)
-
-# Initialize agents
-monitor_agent = MonitorAgent(config)
-collector_agent = DataCollectorAgent(config)
-aggregator_agent = DataAggregatorAgent(config)
-trainer_agent = ModelTrainerAgent(config)
-provider_agent = ModelProviderAgent(config)
+```json
+{
+  "id": "evt_1234abcd5678",
+  "timestamp": "2026-04-01T12:00:00Z",
+  "source": "monitor",
+  "type": "classification",
+  "behavior_type": "user_engagement",
+  "user_id": "user_001",
+  "payload": {
+    "input_tokens": 92,
+    "output_tokens": 17,
+    "latency_ms": 240,
+    "cache_hit": false,
+    "confidence": 0.88,
+    "resolution": "accepted"
+  },
+  "metadata": {
+    "llm_used": true,
+    "sampled": false,
+    "duration_hours": 24,
+    "observation_index": 1
+  }
+}
 ```
 
----
+## Aggregate Schema
 
-## Agent Lifecycle
+Aggregated rows are stored in `aggregated_data.csv` with fields such as:
 
-### 1. Initialization
-- Agent receives configuration from `AgentConfig`
-- Establishes connection to central API server
-- Validates required dependencies
+- `run_id`
+- `window`
+- `window_start`
+- `window_end`
+- `source`
+- `event_type`
+- `event_count`
+- `unique_users`
+- `avg_input_tokens`
+- `avg_output_tokens`
+- `llm_usage_rate`
+- `repeat_score`
+- `suggested_tier`
+- `created_at`
 
-### 2. Execution
-- Agent runs its primary method (`monitor_behavior`, `collect_event`, etc.)
-- Uses adaptive communication to interact with other agents
-- Logs all operations to `AgentLogger`
+`repeat_score` is the key signal that estimates whether a workload is repetitive
+enough to be delegated from the expensive LLM layer toward a smaller ML layer.
 
-### 3. Completion
-- Agent sends result to central API
-- Emits completion events to event bus
-- Releases resources
+## Model Schema
 
----
+Trained model records are stored in `model_versions.json` and include:
 
-## Data Storage
+- `model_id`
+- `model_name`
+- `version`
+- `framework`
+- `status`
+- `created_at`
+- `trained_from_run_id`
+- `rules`
+- `metrics`
 
-### agent_data.pkl
-Stores agent state and execution history.
+The current baseline trainer produces a lightweight heuristic model. It is still
+useful because it closes the AI2ML loop end-to-end without requiring external ML
+dependencies.
 
-### collected_events.json
-Individual behavioral events collected by agents.
+## API Surface
 
-### aggregated_data.csv
-Processed training data ready for ML models.
+### Status And Runtime
 
-### model_versions.json
-History of trained model versions with performance metrics.
+- `GET /health`
+- `GET /api/status`
+- `GET /api/agents`
 
----
+### Pipeline Control
 
-## Usage Examples
+- `POST /api/pipeline/monitor`
+- `POST /api/pipeline/collect`
+- `POST /api/pipeline/aggregate`
+- `POST /api/pipeline/train`
+- `POST /api/pipeline/deploy`
+- `POST /api/pipeline/run`
 
-### Start Monitoring Agent
+### Data Access
 
-```python
-from agents.monitor_agent import MonitorAgent
+- `GET /api/data/events`
+- `GET /api/data/aggregates`
 
-monitor_agent = MonitorAgent(config)
+### Model Access
 
-# Start monitoring user engagement behavior
-result = monitor_agent.monitor_behavior(
-    behavior_type="user_engagement",
-    duration_hours=24,
-    user_ids=["user_123", "user_456"]
-)
-```
+- `GET /api/models`
+- `POST /api/models/predict`
+- `POST /api/models/compare`
 
-### Collect Events from Agent
+### Config
 
-```python
-# Submit behavioral events to the collector
-result = collector_agent.submit_events(
-    user_id="user_123",
-    events=[
-        {"type": "click", "timestamp": "2024-01-01T10:00:00Z", "feature": "button_a"},
-        {"type": "purchase", "timestamp": "2024-01-01T10:05:00Z", "amount": 50}
-    ]
-)
-```
+- `GET /api/system/config`
+- `POST /api/system/config`
 
-### Run Full Retraining Pipeline
+## Storage Files
 
-```python
-# Execute full pipeline automatically
-from main import run_full_pipeline
+- `agent_data.pkl` stores agent snapshots.
+- `collected_events.json` stores accepted raw events.
+- `aggregated_data.csv` stores aggregate rows for training.
+- `model_versions.json` stores model versions and active deployment state.
 
-result = run_full_pipeline(
-    behavior_type="user_engagement",
-    time_window_days=7,
-    ml_framework="nutrichat"
-)
-```
+## Runtime Notes
 
----
-
-## Configuration Options
-
-### Global Configuration
-
-```python
-config = AgentConfig(
-    api_key="your-api-key",
-    base_url="http://localhost:5000",
-    ml_framework="nutrichat",  # Options: "nutrichat", "optimal_lang"
-    data_retention_days=30,
-    auto_retrain=True,
-    retraining_schedule="0 3 * * *"  # Daily at 3am
-)
-```
-
-### Agent-Specific Configuration
-
-- **MonitorAgent**: `behavior_types`, `sampling_rate`, `thresholds`
-- **CollectorAgent**: `max_events`, `validation_rules`, `storage_path`
-- **DataAggregatorAgent**: `aggregation_window`, `feature_types`, `export_format`
-- **ModelTrainerAgent**: `models`, `thresholds`, `hyperparameters`
-- **ModelProviderAgent**: `max_versions`, `prediction_batch_size`, `endpoint_url`
-
----
-
-## Error Handling
-
-The system implements comprehensive error handling:
-
-1. **Retry Logic**: Exponential backoff for API failures
-2. **Fallback Models**: Automatic fallback to previous working model
-3. **Graceful Degradation**: Continue with limited functionality on errors
-4. **Logging**: All errors logged to `AgentLogger` with full context
-
----
+- The Flask server depends on `Flask` and `flask-cors` from [requirements.txt](file:///Users/viki/src/AI_2_ML/requirements.txt).
+- The local demo path is `python3 main.py`.
+- The deployed model predicts whether a request should stay on `llm` or be delegated to `ml`.
 
 ## License
 
-This software is licensed under the MIT License. See LICENSE.md for details.
+AI2ML is licensed under the custom terms in [LICENSE](file:///Users/viki/src/AI_2_ML/LICENSE), not under pure MIT.
 
-**Important**: This software cannot be resold or sold directly.
+Commercial use is allowed, but attribution is required and standalone resale or false authorship is not allowed.

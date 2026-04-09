@@ -1,0 +1,70 @@
+AI2ML Attribution and Commercial Use License 1.0
+
+Copyright (c) 2026 Viktor Brunclik and contributors
+
+This license governs the AI2ML project and all source code, documentation, and
+related materials distributed in this repository, unless a file explicitly
+states otherwise.
+
+1. Grant of Rights
+
+Permission is granted, free of charge, to any person obtaining a copy of this
+software and associated documentation files to use, copy, modify, merge,
+publish, distribute, sublicense, and commercially use the software as part of
+their own internal systems, products, services, or client work.
+
+2. Required Attribution
+
+Any public-facing product, service, documentation set, legal notice, open-source
+notice, about page, or distribution that includes AI2ML or a modified version of
+AI2ML must clearly state that it uses or is based on AI2ML.
+
+The attribution must not be hidden or intentionally obscured.
+
+3. No Standalone Resale
+
+You may not sell, resell, license, or redistribute AI2ML itself, or a lightly
+modified version of AI2ML, as a standalone product, standalone SaaS offering,
+standalone framework, or standalone commercial package whose primary value is
+the AI2ML codebase itself.
+
+4. No False Authorship or Rebranding as Original Work
+
+You may not represent AI2ML, or a derivative of AI2ML, as if you were the sole
+original author of the underlying project.
+
+You may brand and market your own broader product or service that uses AI2ML,
+but you must not remove or falsify the original authorship and project origin.
+
+5. Preserve License Notice
+
+The above copyright notice, this license text, and any required attribution
+notice must be included in all copies or substantial portions of the software.
+
+6. Commercial Use Clarification
+
+Commercial use is explicitly allowed when AI2ML is embedded in, integrated into,
+or used to operate a larger product, service, workflow, or customer solution.
+
+7. No Trademark Grant
+
+This license does not grant permission to use any trademark, service mark, or
+logo of the authors except as reasonably necessary for truthful attribution.
+
+8. Warranty Disclaimer
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+9. MIT Reference
+
+This project is inspired by the simplicity of the MIT License, but it is not
+distributed under pure MIT terms because the attribution, no-standalone-resale,
+and no-false-authorship conditions above are additional binding requirements.
+
+For the MIT reference text used as a baseline comparison, see LICENSE-MIT.md.
